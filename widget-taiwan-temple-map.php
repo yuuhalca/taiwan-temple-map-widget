@@ -53,89 +53,7 @@ class Taiwan_Temple_Map_Widget extends Widget_Base {
             <div id="map-canvas" style="width:100%;height:100%;"></div>
         </div>
         <?php
-        // 寺廟DB (tt_temple) があればそれをデータ源に。なければ従来の訪問記事 geo_*。
-        $markerData = [];
-        if ( post_type_exists( 'tt_temple' ) ) {
-            global $wpdb;
-            $rows = $wpdb->get_results(
-                "SELECT p.ID, p.post_title, p.post_name,
-                    MAX(CASE WHEN m.meta_key='tt_lat' THEN m.meta_value END) AS lat,
-                    MAX(CASE WHEN m.meta_key='tt_lng' THEN m.meta_value END) AS lng,
-                    MAX(CASE WHEN m.meta_key='tt_visit_posts' THEN m.meta_value END) AS visits
-                 FROM {$wpdb->posts} p
-                 INNER JOIN {$wpdb->postmeta} m ON m.post_id = p.ID AND m.meta_key IN ('tt_lat','tt_lng','tt_visit_posts')
-                 WHERE p.post_type='tt_temple' AND p.post_status='publish'
-                 GROUP BY p.ID
-                 HAVING lat IS NOT NULL AND lat <> '' AND lng IS NOT NULL AND lng <> ''"
-            );
-            $visit_permalinks = [];
-            foreach ( (array) $rows as $row ) {
-                $lat = (float) $row->lat;
-                $lng = (float) $row->lng;
-                if ( ! $lat || ! $lng ) {
-                    continue;
-                }
-                if ( $lat < 21.5 || $lat > 26.5 || $lng < 118.0 || $lng > 123.5 ) {
-                    continue;
-                }
-                $visited = false;
-                $url     = home_url( user_trailingslashit( 'temple/' . $row->post_name ) );
-                foreach ( preg_split( '/[^0-9]+/', (string) $row->visits ) as $vid ) {
-                    $vid = (int) $vid;
-                    if ( $vid <= 0 ) {
-                        continue;
-                    }
-                    if ( ! isset( $visit_permalinks[ $vid ] ) ) {
-                        if ( get_post_status( $vid ) === 'publish' ) {
-                            $visit_permalinks[ $vid ] = get_permalink( $vid );
-                        } else {
-                            $visit_permalinks[ $vid ] = '';
-                        }
-                    }
-                    if ( $visit_permalinks[ $vid ] ) {
-                        $visited = true;
-                        $url     = $visit_permalinks[ $vid ];
-                        break;
-                    }
-                }
-                $markerData[] = [
-                    'name'    => $row->post_title,
-                    'lat'     => $lat,
-                    'lng'     => $lng,
-                    'url'     => $url,
-                    'visited' => $visited,
-                ];
-            }
-        } else {
-            $posts = get_posts([
-                'posts_per_page' => -1,
-                'post_type'      => 'post',
-                'meta_query'     => [
-                    [
-                        'key'     => 'geo_latitude',
-                        'compare' => '!=',
-                        'value'   => '',
-                    ],
-                ],
-            ]);
-            foreach ( $posts as $post ) {
-                $lat = (float) get_post_meta( $post->ID, 'geo_latitude', true );
-                $lng = (float) get_post_meta( $post->ID, 'geo_longitude', true );
-                if ( ! $lat || ! $lng ) {
-                    continue;
-                }
-                if ( $lat < 21.5 || $lat > 26.5 || $lng < 118.0 || $lng > 123.5 ) {
-                    continue;
-                }
-                $markerData[] = [
-                    'name'    => get_the_title( $post ),
-                    'lat'     => $lat,
-                    'lng'     => $lng,
-                    'url'     => get_permalink( $post ),
-                    'visited' => true,
-                ];
-            }
-        }
+        $markers_url = esc_url( rest_url( 'taiwan-temple/v1/map-markers' ) );
         ?>
         <script src="//maps.googleapis.com/maps/api/js?key=<?php echo esc_attr($api_key); ?>&libraries=places,geometry,places"></script>
         <script src="https://unpkg.com/@googlemaps/markerclusterer/dist/index.min.js"></script>
@@ -400,8 +318,6 @@ class Taiwan_Temple_Map_Widget extends Widget_Base {
         }
         startMinimizeTimerWhenVisible();
         setMinimizeEvent();
-        var markerData = <?php echo json_encode($markerData, JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES); ?>;
-        var centerLat = 0, centerLng = 0;
         var visitedIcon = {
             path: google.maps.SymbolPath.CIRCLE,
             scale: 7,
@@ -418,40 +334,54 @@ class Taiwan_Temple_Map_Widget extends Widget_Base {
             strokeColor: '#fff',
             strokeWeight: 1
         };
-        var allMarkers = [];
-        for (var i = 0; i < markerData.length; i++) {
-            centerLat += markerData[i]['lat'];
-            centerLng += markerData[i]['lng'];
-            var markerLatLng = new google.maps.LatLng({
-                lat: markerData[i]['lat'],
-                lng: markerData[i]['lng']
-            });
-            marker[i] = new google.maps.Marker({
-                position: markerLatLng,
-                icon: markerData[i]['visited'] ? visitedIcon : otherIcon,
-                zIndex: markerData[i]['visited'] ? 2 : 1
-            });
-            infoWindow[i] = new google.maps.InfoWindow({
-                content: '<div class="sample"><a href="'+markerData[i]['url']+'">' + markerData[i]['name'] + '</a>'
-                    + (markerData[i]['visited'] ? '<br><small>訪問記あり</small>' : '<br><small>登記データ</small>') + '</div>'
-            });
-            (function(idx){
-                marker[idx].addListener('click', function() {
-                    for(var s = 0; s<markerData.length; s++){
-                        infoWindow[s].close();
-                    }
-                    infoWindow[idx].open(map, marker[idx]);
+        function placeMarkers(raw) {
+            var markerData = [];
+            for (var r = 0; r < raw.length; r++) {
+                var row = raw[r];
+                // compact: [name, lat, lng, url, visited]
+                if (Array.isArray(row)) {
+                    markerData.push({ name: row[0], lat: row[1], lng: row[2], url: row[3], visited: !!row[4] });
+                } else {
+                    markerData.push(row);
+                }
+            }
+            var allMarkers = [];
+            for (var i = 0; i < markerData.length; i++) {
+                var markerLatLng = new google.maps.LatLng({
+                    lat: markerData[i].lat,
+                    lng: markerData[i].lng
                 });
-            })(i);
-            allMarkers.push(marker[i]);
-        }
-        if (window.markerClusterer && markerClusterer.MarkerClusterer) {
-            new markerClusterer.MarkerClusterer({ map: map, markers: allMarkers });
-        } else {
-            for (var j = 0; j < allMarkers.length; j++) {
-                allMarkers[j].setMap(map);
+                marker[i] = new google.maps.Marker({
+                    position: markerLatLng,
+                    icon: markerData[i].visited ? visitedIcon : otherIcon,
+                    zIndex: markerData[i].visited ? 2 : 1
+                });
+                infoWindow[i] = new google.maps.InfoWindow({
+                    content: '<div class="sample"><a href="'+markerData[i].url+'">' + markerData[i].name + '</a>'
+                        + (markerData[i].visited ? '<br><small>訪問記あり</small>' : '<br><small>登記データ</small>') + '</div>'
+                });
+                (function(idx){
+                    marker[idx].addListener('click', function() {
+                        for(var s = 0; s<markerData.length; s++){
+                            infoWindow[s].close();
+                        }
+                        infoWindow[idx].open(map, marker[idx]);
+                    });
+                })(i);
+                allMarkers.push(marker[i]);
+            }
+            if (window.markerClusterer && markerClusterer.MarkerClusterer) {
+                new markerClusterer.MarkerClusterer({ map: map, markers: allMarkers });
+            } else {
+                for (var j = 0; j < allMarkers.length; j++) {
+                    allMarkers[j].setMap(map);
+                }
             }
         }
+        fetch(<?php echo wp_json_encode( $markers_url ); ?>)
+            .then(function(res){ return res.json(); })
+            .then(placeMarkers)
+            .catch(function(){ /* マーカー取得失敗時は地図のみ表示 */ });
         function toTaiwan() {
             map.panTo(new google.maps.LatLng(23.823538, 121.030859));
             map.setZoom(7);
