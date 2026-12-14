@@ -19,65 +19,127 @@ class Taiwan_Temple_Map_Widget extends Widget_Base {
 		return array( 'general' );
 	}
 	public function render() {
-		$api_key      = defined( 'GOOGLE_MAPS_API_KEY' ) ? GOOGLE_MAPS_API_KEY : '';
-		$markers_url  = esc_url( rest_url( 'taiwan-temple/v1/map-markers' ) );
-		$search_url   = esc_url( rest_url( 'taiwan-temple/v1/map-search' ) );
+		$api_key     = defined( 'GOOGLE_MAPS_API_KEY' ) ? GOOGLE_MAPS_API_KEY : '';
+		$markers_url = esc_url( rest_url( 'taiwan-temple/v1/map-markers' ) );
+		$search_url  = esc_url( rest_url( 'taiwan-temple/v1/map-search' ) );
 		?>
 		<style>
 		#map-canvas .gm-svpc img { max-width: initial; }
-		#taiwan-map-title {
-			position: absolute; left: 50%; top: 50%;
-			transform: translate(-50%, -50%);
-			font-size: 5vw; color: darkslategray; opacity: 0;
-			pointer-events: none; z-index: 1000;
-			transition: opacity 0.8s, transform 0.8s cubic-bezier(0.165, 0.84, 0.44, 1);
-			font-weight: bold; letter-spacing: 0.1em;
+		.tt-map-section {
+			max-width: 1140px; margin: 0 auto; padding: 8px 16px 28px;
+			color: #333; font-size: 15px; line-height: 1.55;
 		}
-		#taiwan-map-title.shrink {
-			transform: scale(0.5) translate(calc(-120vw + 50%), calc(65vh - 50%));
-			opacity: 1;
+		.tt-map-head { margin: 0 0 14px; }
+		.tt-map-head h2 {
+			margin: 0 0 6px; font-size: 23px; line-height: 1.35;
+			color: #2b4a4f; letter-spacing: .04em; font-weight: 700;
 		}
-		#taiwan-map-title.visible { opacity: 1; }
-		.tt-map-panel {
-			margin: 10px; background: rgba(255,255,255,0.96);
-			border-radius: 8px; box-shadow: 0 2px 6px rgba(0,0,0,0.28);
-			padding: 8px 10px; font-size: 13px; color: #333; max-width: 280px;
+		.tt-map-head h2:after {
+			content: ""; display: block; width: 56px; height: 3px;
+			background: #d9453a; margin-top: 8px;
 		}
-		.tt-map-panel label { display: inline-flex; align-items: center; gap: 4px; margin-right: 8px; cursor: pointer; }
-		.tt-map-legend { display: flex; gap: 10px; margin: 6px 0 8px; flex-wrap: wrap; }
-		.tt-map-legend span { display: inline-flex; align-items: center; gap: 5px; }
-		.tt-map-dot { width: 10px; height: 10px; border-radius: 50%; border: 1px solid #fff; box-shadow: 0 0 0 1px #999; display: inline-block; }
-		.tt-map-dot.v { background: #c0392b; }
-		.tt-map-dot.u { background: #2b4a4f; }
-		.tt-map-search { display: flex; gap: 4px; margin-top: 4px; }
+		.tt-map-head p { margin: 10px 0 0; color: #555; font-size: 14.5px; }
+		.tt-map-toolbar { margin: 0 0 12px; }
+		.tt-map-search { display: flex; gap: 8px; }
 		.tt-map-search input {
-			flex: 1; min-width: 0; border: 1px solid #ccc; border-radius: 4px;
-			padding: 6px 8px; font-size: 13px;
+			flex: 1; min-width: 0; border: 2px solid #c9a96e; border-radius: 8px;
+			padding: 12px 14px; font-size: 16px; font-family: inherit; background: #fff; color: #333;
 		}
+		.tt-map-search input:focus { outline: 0; border-color: #2b4a4f; }
 		.tt-map-search button {
-			border: 0; border-radius: 4px; background: #2b4a4f; color: #fff;
-			padding: 6px 10px; cursor: pointer; font-size: 13px;
+			border: 0; border-radius: 8px; background: #2b4a4f; color: #fff;
+			padding: 0 18px; cursor: pointer; font-size: 15px; font-weight: 600; font-family: inherit;
+			min-height: 48px;
 		}
+		.tt-map-search button:hover { background: #1f383c; }
 		.tt-map-suggest {
-			list-style: none; margin: 6px 0 0; padding: 0; max-height: 180px; overflow: auto;
-			border: 1px solid #e5e5e5; border-radius: 4px; background: #fff;
+			list-style: none; margin: 8px 0 0; padding: 0; max-height: 240px; overflow: auto;
+			border: 1px solid #e5e5e5; border-radius: 8px; background: #fff;
 		}
-		.tt-map-suggest li { margin: 0; padding: 0; }
+		.tt-map-suggest[hidden] { display: none !important; }
+		.tt-map-suggest li { margin: 0; padding: 0; border-bottom: 1px solid #f0f0f0; }
+		.tt-map-suggest li:last-child { border-bottom: 0; }
 		.tt-map-suggest button {
 			display: block; width: 100%; text-align: left; border: 0; background: transparent;
-			padding: 7px 8px; cursor: pointer; font-size: 12.5px; color: #333;
+			padding: 10px 12px; cursor: pointer; font-size: 14px; color: #333; font-family: inherit;
 		}
-		.tt-map-suggest button:hover { background: #f5f0e6; }
-		.tt-map-suggest small { color: #888; margin-left: 4px; }
-		.tt-map-hint { margin: 4px 0 0; font-size: 11px; color: #777; }
-		#custom-area-control input[type=button] {
-			font-size: 12px; padding: 4px 8px; cursor: pointer;
+		.tt-map-suggest button:hover { background: #f7efe0; }
+		.tt-map-suggest .tt-map-s-meta { display: block; margin-top: 2px; font-size: 12px; color: #888; }
+		.tt-map-suggest .tt-map-tag {
+			display: inline-block; margin-left: 6px; padding: 1px 6px; border-radius: 3px;
+			font-size: 11px; line-height: 1.4; vertical-align: 1px;
+		}
+		.tt-map-tag.v { background: #fdecea; color: #c0392b; }
+		.tt-map-tag.u { background: #e8eef0; color: #2b4a4f; }
+		.tt-map-tag.p { background: #f5f0e6; color: #7a6540; }
+		.tt-map-meta-row {
+			display: flex; flex-wrap: wrap; gap: 12px 18px; align-items: center;
+			margin-top: 10px; font-size: 13.5px;
+		}
+		.tt-map-legend { display: flex; gap: 14px; flex-wrap: wrap; }
+		.tt-map-legend span { display: inline-flex; align-items: center; gap: 6px; }
+		.tt-map-dot {
+			width: 11px; height: 11px; border-radius: 50%; border: 1px solid #fff;
+			box-shadow: 0 0 0 1px #999; display: inline-block;
+		}
+		.tt-map-dot.v { background: #c0392b; }
+		.tt-map-dot.u { background: #2b4a4f; }
+		.tt-map-modes { display: flex; flex-wrap: wrap; gap: 10px 14px; }
+		.tt-map-modes label { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; }
+		.tt-map-hint { margin: 8px 0 0; font-size: 12.5px; color: #777; }
+		.tt-map-frame {
+			position: relative; width: 100%; height: min(80vh, 720px);
+			border-radius: 10px; overflow: hidden; border: 1px solid #e5e5e5;
+			background: #ecc080;
+		}
+		#map-canvas { width: 100%; height: 100%; }
+		#taiwan-map-title {
+			position: absolute; left: 50%; top: 42%;
+			transform: translate(-50%, -50%);
+			font-size: clamp(28px, 5vw, 56px); color: darkslategray; opacity: 0;
+			pointer-events: none; z-index: 2;
+			transition: opacity 0.8s, transform 0.8s cubic-bezier(0.165, 0.84, 0.44, 1);
+			font-weight: bold; letter-spacing: 0.1em; white-space: nowrap;
+		}
+		#taiwan-map-title.visible { opacity: 0.85; }
+		#taiwan-map-title.shrink {
+			top: 18px; left: 18px; transform: none; font-size: 16px;
+			letter-spacing: 0.06em; opacity: 0.7;
+		}
+		@media (min-width: 821px) {
+			.tt-map-section { padding: 12px 24px 36px; }
+			.tt-map-head h2 { font-size: 28px; }
 		}
 		</style>
-		<div style="position:relative;width:100%;height:80vh;">
-			<div id="taiwan-map-title">台湾寺マップ</div>
-			<div id="map-canvas" style="width:100%;height:100%;"></div>
-		</div>
+		<section class="tt-map-section" id="tt-map-section" aria-labelledby="tt-map-heading">
+			<header class="tt-map-head">
+				<h2 id="tt-map-heading">地図から探す</h2>
+				<p>寺廟名・住所・駅や建物名で場所を探せます。赤いピンは訪問記あり、暗色は登記データです。</p>
+			</header>
+			<div class="tt-map-toolbar">
+				<div class="tt-map-search">
+					<input id="tt-map-q" type="search" placeholder="例：龍山寺／台北駅／高雄市苓雅區" autocomplete="off" enterkeyhint="search" />
+					<button type="button" id="tt-map-go">検索</button>
+				</div>
+				<ul class="tt-map-suggest" id="tt-map-suggest" hidden></ul>
+				<div class="tt-map-meta-row">
+					<div class="tt-map-legend" aria-label="凡例">
+						<span><i class="tt-map-dot v"></i>訪問記あり</span>
+						<span><i class="tt-map-dot u"></i>登記データ</span>
+					</div>
+					<div class="tt-map-modes" role="radiogroup" aria-label="表示切替">
+						<label><input type="radio" name="tt-map-mode" value="hybrid" checked> 標準</label>
+						<label><input type="radio" name="tt-map-mode" value="visited"> 訪問のみ</label>
+						<label><input type="radio" name="tt-map-mode" value="all"> この付近</label>
+					</div>
+				</div>
+				<p class="tt-map-hint" id="tt-map-hint">標準：広域は訪問ピンのみ。拡大すると付近の登記も表示。</p>
+			</div>
+			<div class="tt-map-frame">
+				<div id="taiwan-map-title">台湾寺マップ</div>
+				<div id="map-canvas"></div>
+			</div>
+		</section>
 		<script src="//maps.googleapis.com/maps/api/js?key=<?php echo esc_attr( $api_key ); ?>&libraries=places,geometry"></script>
 		<script src="https://unpkg.com/@googlemaps/markerclusterer/dist/index.min.js"></script>
 		<script>
@@ -87,9 +149,9 @@ class Taiwan_Temple_Map_Widget extends Widget_Base {
 		var markersUrl = <?php echo wp_json_encode( $markers_url ); ?>;
 		var searchUrl = <?php echo wp_json_encode( $search_url ); ?>;
 		var MIN_ZOOM_ALL = 8;
-		var displayMode = 'hybrid'; // hybrid | visited | all
+		var PLACE_ZOOM = 14;
+		var displayMode = 'hybrid';
 		var mapStyles = <?php
-			// keep styles compact via PHP include of previous array - inline abbreviated
 			echo json_encode( array(
 				array( 'featureType' => 'all', 'elementType' => 'geometry', 'stylers' => array( array( 'color' => '#cb8536' ) ) ),
 				array( 'featureType' => 'all', 'elementType' => 'labels.icon', 'stylers' => array( array( 'visibility' => 'off' ) ) ),
@@ -102,7 +164,8 @@ class Taiwan_Temple_Map_Widget extends Widget_Base {
 			zoom: 7,
 			styles: mapStyles,
 			mapTypeControl: false,
-			streetViewControl: true
+			streetViewControl: true,
+			fullscreenControl: true
 		});
 
 		var visitedIcon = {
@@ -122,7 +185,20 @@ class Taiwan_Temple_Map_Widget extends Widget_Base {
 		var idleTimer = null;
 		var lastFetchKey = '';
 		var fetchSeq = 0;
+		var searchTimer = null;
+		var searchSeq = 0;
+		var placesService = null;
+		var autocompleteService = null;
+		try {
+			placesService = new google.maps.places.PlacesService(map);
+			autocompleteService = new google.maps.places.AutocompleteService();
+		} catch (e) {}
 
+		function esc(s) {
+			return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){
+				return ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c];
+			});
+		}
 		function closeInfo() {
 			if (openInfo) { openInfo.close(); openInfo = null; }
 		}
@@ -134,7 +210,7 @@ class Taiwan_Temple_Map_Widget extends Widget_Base {
 				title: item.name
 			});
 			var iw = new google.maps.InfoWindow({
-				content: '<div class="sample"><a href="'+item.url+'">'+item.name+'</a><br><small>'
+				content: '<div class="sample"><a href="'+esc(item.url)+'">'+esc(item.name)+'</a><br><small>'
 					+ (item.visited ? '訪問記あり' : '登記データ') + '</small></div>'
 			});
 			m.addListener('click', function() {
@@ -155,7 +231,8 @@ class Taiwan_Temple_Map_Widget extends Widget_Base {
 				} else if (row && row.name) {
 					out.push({
 						name: row.name, lat: +row.lat, lng: +row.lng,
-						url: row.url, visited: !!row.visited
+						url: row.url, visited: !!row.visited,
+						subtitle: row.subtitle || ''
 					});
 				}
 			}
@@ -228,13 +305,12 @@ class Taiwan_Temple_Map_Widget extends Widget_Base {
 			fetch(markersUrl + '?' + params.toString())
 				.then(function(r){ return r.json(); })
 				.then(function(raw){
-					if (seq !== fetchSeq) return; // 古い応答は破棄
+					if (seq !== fetchSeq) return;
 					var items = parseRaw(raw || []);
 					var vis = [], oth = [];
 					for (var i = 0; i < items.length; i++) {
 						if (items[i].visited) vis.push(items[i]); else oth.push(items[i]);
 					}
-					// 訪問ピンは一度載せたら idle では消さない（空レスポンスでも残す）
 					if (!visitedReady) {
 						if (vis.length) setVisited(vis);
 					} else if (force && vis.length) {
@@ -264,175 +340,206 @@ class Taiwan_Temple_Map_Widget extends Widget_Base {
 					el.textContent = '画面内の寺廟を表示中（最大約900件）。';
 				}
 			} else if (z < MIN_ZOOM_ALL) {
-				el.textContent = 'いまは赤い訪問ピンのみ。拡大／地域ボタンで付近の登記（暗色）も出ます。';
+				el.textContent = 'いまは赤い訪問ピンのみ。拡大するか、場所を検索すると付近の登記（暗色）も出ます。';
 			} else {
 				el.textContent = '訪問ピン＋この付近の登記データを表示中（最大約900件）。';
 			}
 		}
 
-		// Area controls
-		var controlDiv = document.createElement('div');
-		controlDiv.style.margin = '10px';
-		controlDiv.style.background = 'rgba(255,255,255,0.95)';
-		controlDiv.style.borderRadius = '8px';
-		controlDiv.style.boxShadow = '0 2px 6px rgba(0,0,0,0.3)';
-		controlDiv.style.padding = '8px 10px';
-		controlDiv.style.display = 'flex';
-		controlDiv.style.flexWrap = 'wrap';
-		controlDiv.style.gap = '4px';
-		controlDiv.style.alignItems = 'center';
-		controlDiv.id = 'custom-area-control';
-		var expandedHTML =
-			'<input type="button" value="台湾全体" data-go="tw" />' +
-			'<input type="button" value="台湾北部" data-go="tn" />' +
-			'<input type="button" value="台湾中西部" data-go="tc" />' +
-			'<input type="button" value="台湾中東部" data-go="te" />' +
-			'<input type="button" value="台湾南部" data-go="ts" />' +
-			'<span id="minimize-btn" style="cursor:pointer;font-size:18px;margin-left:8px;">◀</span>';
-		var minimizedHTML = '<span id="expand-btn" style="cursor:pointer;font-size:18px;">▶</span>';
-		controlDiv.innerHTML = expandedHTML;
-		map.controls[google.maps.ControlPosition.TOP_LEFT].push(controlDiv);
-		function bindAreaButtons() {
-			var btns = controlDiv.querySelectorAll('input[data-go]');
-			for (var i = 0; i < btns.length; i++) {
-				btns[i].onclick = function() {
-					var g = this.getAttribute('data-go');
-					if (g === 'tw') { map.panTo({lat:23.823538,lng:121.030859}); map.setZoom(7); }
-					if (g === 'tn') { map.panTo({lat:25.0169639,lng:121.2261857}); map.setZoom(10); }
-					if (g === 'tc') { map.panTo({lat:24.18492,lng:120.3545689}); map.setZoom(9); }
-					if (g === 'te') { map.panTo({lat:23.9973188,lng:121.638203}); map.setZoom(9); }
-					if (g === 'ts') { map.panTo({lat:22.7256725,lng:120.4536938}); map.setZoom(9); }
-				};
+		function goToLatLng(lat, lng, zoom) {
+			map.panTo({ lat: +lat, lng: +lng });
+			if (typeof zoom === 'number') {
+				map.setZoom(zoom);
+			} else if (map.getZoom() < MIN_ZOOM_ALL) {
+				map.setZoom(MIN_ZOOM_ALL + 1);
 			}
 		}
-		function minimizeControl() {
-			controlDiv.innerHTML = minimizedHTML;
-			controlDiv.style.minWidth = '32px';
-			controlDiv.style.width = '32px';
-			controlDiv.style.padding = '8px 6px';
-			var expandBtn = document.getElementById('expand-btn');
-			if (expandBtn) expandBtn.onclick = function(e) {
-				e.stopPropagation();
-				expandControl();
-			};
-		}
-		function expandControl() {
-			controlDiv.innerHTML = expandedHTML;
-			controlDiv.style.minWidth = '';
-			controlDiv.style.width = '';
-			controlDiv.style.padding = '8px 10px';
-			bindAreaButtons();
-			var minBtn = document.getElementById('minimize-btn');
-			if (minBtn) minBtn.onclick = function(e) {
-				e.stopPropagation();
-				minimizeControl();
-			};
-		}
-		bindAreaButtons();
-		var minBtn0 = document.getElementById('minimize-btn');
-		if (minBtn0) minBtn0.onclick = function(e){ e.stopPropagation(); minimizeControl(); };
-		(function startMinimizeTimerWhenVisible() {
-			var observer = new window.IntersectionObserver(function(entries) {
-				if (entries[0].isIntersecting) {
-					if (mapTitle) {
-						mapTitle.classList.add('visible');
-						setTimeout(function(){ mapTitle.classList.add('shrink'); }, 2000);
+		function openTempleInfo(item) {
+			setTimeout(function(){
+				loadMarkers(true);
+				setTimeout(function(){
+					var pool = visitedMarkers.concat(otherMarkers);
+					for (var k = 0; k < pool.length; k++) {
+						var it = pool[k].__ttItem;
+						if (it && it.name === item.name && Math.abs(it.lat - item.lat) < 0.0002) {
+							closeInfo();
+							pool[k].__ttInfo.open(map, pool[k]);
+							openInfo = pool[k].__ttInfo;
+							break;
+						}
 					}
-					setTimeout(minimizeControl, 3000);
-					observer.disconnect();
+				}, 400);
+			}, 200);
+		}
+		function hideSuggest() {
+			var box = document.getElementById('tt-map-suggest');
+			box.hidden = true;
+			box.innerHTML = '';
+		}
+		function renderSuggest(items) {
+			var box = document.getElementById('tt-map-suggest');
+			box.innerHTML = '';
+			if (!items.length) {
+				box.innerHTML = '<li><button type="button" disabled>見つかりません</button></li>';
+				box.hidden = false;
+				return;
+			}
+			items.forEach(function(item){
+				var li = document.createElement('li');
+				var b = document.createElement('button');
+				b.type = 'button';
+				var tag = item.kind === 'place'
+					? '<span class="tt-map-tag p">場所</span>'
+					: (item.visited
+						? '<span class="tt-map-tag v">訪問</span>'
+						: '<span class="tt-map-tag u">登記</span>');
+				b.innerHTML = esc(item.name) + tag
+					+ (item.subtitle ? '<span class="tt-map-s-meta">' + esc(item.subtitle) + '</span>' : '');
+				b.onclick = function() {
+					hideSuggest();
+					if (item.kind === 'place') {
+						resolvePlace(item.placeId);
+						return;
+					}
+					goToLatLng(item.lat, item.lng);
+					openTempleInfo(item);
+				};
+				li.appendChild(b);
+				box.appendChild(li);
+			});
+			box.hidden = false;
+		}
+		function resolvePlace(placeId) {
+			if (!placesService || !placeId) return;
+			placesService.getDetails({
+				placeId: placeId,
+				fields: ['geometry', 'name', 'formatted_address']
+			}, function(place, status) {
+				if (status !== google.maps.places.PlacesServiceStatus.OK || !place || !place.geometry) return;
+				var loc = place.geometry.location;
+				var lat = loc.lat(), lng = loc.lng();
+				if (place.geometry.viewport) {
+					map.fitBounds(place.geometry.viewport);
+					if (map.getZoom() > 16) map.setZoom(16);
+					if (map.getZoom() < MIN_ZOOM_ALL) map.setZoom(MIN_ZOOM_ALL + 1);
+				} else {
+					goToLatLng(lat, lng, PLACE_ZOOM);
 				}
-			}, { threshold: 0.1 });
-			observer.observe(mapDiv);
-		})();
+				closeInfo();
+				var iw = new google.maps.InfoWindow({
+					content: '<div class="sample"><strong>' + esc(place.name || '場所') + '</strong><br><small>'
+						+ esc(place.formatted_address || '地図上の場所') + '</small></div>',
+					position: { lat: lat, lng: lng }
+				});
+				iw.open(map);
+				openInfo = iw;
+				setTimeout(function(){ loadMarkers(true); }, 250);
+			});
+		}
+		function fetchTempleResults(q) {
+			return fetch(searchUrl + '?q=' + encodeURIComponent(q))
+				.then(function(r){ return r.json(); })
+				.then(function(rows){
+					return (rows || []).map(function(row){
+						return {
+							kind: 'temple',
+							name: row.name,
+							lat: +row.lat,
+							lng: +row.lng,
+							url: row.url,
+							visited: !!row.visited,
+							subtitle: row.subtitle || ''
+						};
+					});
+				})
+				.catch(function(){ return []; });
+		}
+		function fetchPlaceResults(q) {
+			return new Promise(function(resolve){
+				if (!autocompleteService) { resolve([]); return; }
+				autocompleteService.getPlacePredictions({
+					input: q,
+					componentRestrictions: { country: 'tw' },
+					language: 'ja'
+				}, function(preds, status) {
+					if (status !== google.maps.places.PlacesServiceStatus.OK || !preds) {
+						resolve([]);
+						return;
+					}
+					resolve(preds.slice(0, 6).map(function(p){
+						return {
+							kind: 'place',
+							name: p.structured_formatting && p.structured_formatting.main_text
+								? p.structured_formatting.main_text
+								: p.description,
+							subtitle: p.structured_formatting && p.structured_formatting.secondary_text
+								? p.structured_formatting.secondary_text
+								: (p.description || ''),
+							placeId: p.place_id
+						};
+					}));
+				});
+			});
+		}
+		function runSearch() {
+			var q = (document.getElementById('tt-map-q').value || '').trim();
+			if (!q) { hideSuggest(); return; }
+			var seq = ++searchSeq;
+			Promise.all([fetchTempleResults(q), fetchPlaceResults(q)])
+				.then(function(parts){
+					if (seq !== searchSeq) return;
+					var temples = parts[0] || [];
+					var places = parts[1] || [];
+					// 寺廟を優先し、合計は多すぎないよう抑える
+					var merged = temples.slice(0, 12).concat(places);
+					renderSuggest(merged.slice(0, 16));
+				});
+		}
+		function scheduleSearch() {
+			clearTimeout(searchTimer);
+			searchTimer = setTimeout(runSearch, 280);
+		}
 
-		// UX panel: legend, mode, search
-		var panel = document.createElement('div');
-		panel.className = 'tt-map-panel';
-		panel.innerHTML =
-			'<div class="tt-map-legend">' +
-			'<span><i class="tt-map-dot v"></i>訪問記あり</span>' +
-			'<span><i class="tt-map-dot u"></i>登記データ</span>' +
-			'</div>' +
-			'<div>' +
-			'<label><input type="radio" name="tt-map-mode" value="hybrid" checked> 標準</label>' +
-			'<label><input type="radio" name="tt-map-mode" value="visited"> 訪問のみ</label>' +
-			'<label><input type="radio" name="tt-map-mode" value="all"> この付近</label>' +
-			'</div>' +
-			'<div class="tt-map-search">' +
-			'<input id="tt-map-q" type="search" placeholder="寺廟名で検索" autocomplete="off" />' +
-			'<button type="button" id="tt-map-go">検索</button>' +
-			'</div>' +
-			'<ul class="tt-map-suggest" id="tt-map-suggest" hidden></ul>' +
-			'<p class="tt-map-hint" id="tt-map-hint">標準：広域は訪問ピンのみ。拡大すると付近の登記も表示。</p>';
-		map.controls[google.maps.ControlPosition.LEFT_TOP].push(panel);
-
-		panel.addEventListener('change', function(e) {
+		document.querySelector('.tt-map-modes').addEventListener('change', function(e) {
 			if (e.target && e.target.name === 'tt-map-mode') {
 				displayMode = e.target.value;
 				lastFetchKey = '';
 				loadMarkers(true);
 			}
 		});
-
-		function runSearch() {
-			var q = (document.getElementById('tt-map-q').value || '').trim();
-			var box = document.getElementById('tt-map-suggest');
-			if (!q) { box.hidden = true; box.innerHTML = ''; return; }
-			fetch(searchUrl + '?q=' + encodeURIComponent(q))
-				.then(function(r){ return r.json(); })
-				.then(function(rows){
-					box.innerHTML = '';
-					if (!rows || !rows.length) {
-						box.innerHTML = '<li><button type="button" disabled>見つかりません</button></li>';
-						box.hidden = false;
-						return;
-					}
-					for (var i = 0; i < rows.length; i++) {
-						(function(item){
-							var li = document.createElement('li');
-							var b = document.createElement('button');
-							b.type = 'button';
-							b.innerHTML = item.name + (item.visited ? '<small>訪問</small>' : '<small>登記</small>');
-							b.onclick = function() {
-								map.panTo({ lat: +item.lat, lng: +item.lng });
-								if (map.getZoom() < MIN_ZOOM_ALL) map.setZoom(MIN_ZOOM_ALL + 1);
-								box.hidden = true;
-								// 少し待ってから再取得し、該当ピンの Info を開く
-								setTimeout(function(){
-									loadMarkers(true);
-									setTimeout(function(){
-										var pool = visitedMarkers.concat(otherMarkers);
-										for (var k = 0; k < pool.length; k++) {
-											var it = pool[k].__ttItem;
-											if (it && it.name === item.name && Math.abs(it.lat - item.lat) < 0.0002) {
-												closeInfo();
-												pool[k].__ttInfo.open(map, pool[k]);
-												openInfo = pool[k].__ttInfo;
-												break;
-											}
-										}
-									}, 400);
-								}, 200);
-							};
-							li.appendChild(b);
-							box.appendChild(li);
-						})(rows[i]);
-					}
-					box.hidden = false;
-				})
-				.catch(function(){ box.hidden = true; });
-		}
 		document.getElementById('tt-map-go').onclick = runSearch;
 		document.getElementById('tt-map-q').addEventListener('keydown', function(e){
-			if (e.key === 'Enter') { e.preventDefault(); runSearch(); }
+			if (e.key === 'Enter') { e.preventDefault(); clearTimeout(searchTimer); runSearch(); }
 		});
+		document.getElementById('tt-map-q').addEventListener('input', function(){
+			var q = (this.value || '').trim();
+			if (q.length < 2) { hideSuggest(); return; }
+			scheduleSearch();
+		});
+		document.addEventListener('click', function(e){
+			var box = document.getElementById('tt-map-suggest');
+			var toolbar = document.querySelector('.tt-map-toolbar');
+			if (box && toolbar && !toolbar.contains(e.target)) hideSuggest();
+		});
+
+		(function titleAnim() {
+			var observer = new window.IntersectionObserver(function(entries) {
+				if (entries[0].isIntersecting) {
+					if (mapTitle) {
+						mapTitle.classList.add('visible');
+						setTimeout(function(){ mapTitle.classList.add('shrink'); }, 1800);
+					}
+					observer.disconnect();
+				}
+			}, { threshold: 0.15 });
+			observer.observe(mapDiv);
+		})();
 
 		map.addListener('idle', function() {
 			clearTimeout(idleTimer);
 			idleTimer = setTimeout(function(){ loadMarkers(false); }, 300);
 		});
 
-		// 初回: 訪問のみを先に
 		fetch(markersUrl + '?mode=visited&zoom=7')
 			.then(function(r){ return r.json(); })
 			.then(function(raw){

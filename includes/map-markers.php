@@ -11,7 +11,7 @@ class TT_Map_Markers {
 	const CACHE_KEY   = 'tt_map_markers_v2';
 	const CACHE_TTL   = DAY_IN_SECONDS;
 	const MAX_RETURN  = 900;
-	// 広域（台湾全体〜）は訪問のみ。地域ズーム（北部ボタン等）から付近の未訪問も返す。
+	// 広域（台湾全体〜）は訪問のみ。ズームが深くなると画面内の未訪問も返す。
 	const MIN_ZOOM_ALL = 8;
 
 	public static function init() {
@@ -117,8 +117,11 @@ class TT_Map_Markers {
 			return new WP_REST_Response( array() );
 		}
 
+		$out  = array();
+		$seen = array();
+
+		// 1) 名前（キャッシュ）
 		$all = self::get_markers_compact();
-		$out = array();
 		$ql  = mb_strtolower( $q );
 		foreach ( $all as $row ) {
 			$name = isset( $row[0] ) ? (string) $row[0] : '';
@@ -128,17 +131,92 @@ class TT_Map_Markers {
 			if ( false === mb_stripos( $name, $q ) && false === mb_strpos( mb_strtolower( $name ), $ql ) ) {
 				continue;
 			}
-			$out[] = array(
-				'name'    => $name,
-				'lat'     => (float) $row[1],
-				'lng'     => (float) $row[2],
-				'url'     => (string) $row[3],
-				'visited' => ! empty( $row[4] ) ? 1 : 0,
+			$key = $name . '|' . round( (float) $row[1], 5 ) . '|' . round( (float) $row[2], 5 );
+			$seen[ $key ] = true;
+			$out[]         = array(
+				'name'     => $name,
+				'lat'      => (float) $row[1],
+				'lng'      => (float) $row[2],
+				'url'      => (string) $row[3],
+				'visited'  => ! empty( $row[4] ) ? 1 : 0,
+				'subtitle' => '',
 			);
-			if ( count( $out ) >= 20 ) {
+			if ( count( $out ) >= 12 ) {
 				break;
 			}
 		}
+
+		// 2) 住所・市区（DB）— 名前候補を補完
+		if ( count( $out ) < 20 && post_type_exists( 'tt_temple' ) ) {
+			global $wpdb;
+			$like = '%' . $wpdb->esc_like( $q ) . '%';
+			$rows = $wpdb->get_results(
+				$wpdb->prepare(
+					"SELECT p.ID, p.post_title, p.post_name,
+						MAX(CASE WHEN m.meta_key='tt_lat' THEN m.meta_value END) AS lat,
+						MAX(CASE WHEN m.meta_key='tt_lng' THEN m.meta_value END) AS lng,
+						MAX(CASE WHEN m.meta_key='tt_city' THEN m.meta_value END) AS city,
+						MAX(CASE WHEN m.meta_key='tt_district' THEN m.meta_value END) AS district,
+						MAX(CASE WHEN m.meta_key='tt_address' THEN m.meta_value END) AS address,
+						MAX(CASE WHEN m.meta_key='tt_visit_posts' THEN m.meta_value END) AS visits
+					 FROM {$wpdb->posts} p
+					 INNER JOIN {$wpdb->postmeta} m ON m.post_id = p.ID
+						AND m.meta_key IN ('tt_lat','tt_lng','tt_city','tt_district','tt_address','tt_visit_posts')
+					 WHERE p.post_type='tt_temple' AND p.post_status='publish'
+						AND p.ID IN (
+							SELECT post_id FROM {$wpdb->postmeta}
+							WHERE meta_key IN ('tt_city','tt_district','tt_address','tt_name_zh')
+							  AND meta_value LIKE %s
+						)
+					 GROUP BY p.ID
+					 HAVING lat IS NOT NULL AND lat <> '' AND lng IS NOT NULL AND lng <> ''
+					 LIMIT 30",
+					$like
+				)
+			);
+			foreach ( (array) $rows as $row ) {
+				$lat = (float) $row->lat;
+				$lng = (float) $row->lng;
+				if ( ! $lat || ! $lng ) {
+					continue;
+				}
+				$name = (string) $row->post_title;
+				$key  = $name . '|' . round( $lat, 5 ) . '|' . round( $lng, 5 );
+				if ( isset( $seen[ $key ] ) ) {
+					continue;
+				}
+				$seen[ $key ] = true;
+				$visited      = false;
+				$url          = home_url( user_trailingslashit( 'temple/' . $row->post_name ) );
+				foreach ( preg_split( '/[^0-9]+/', (string) $row->visits ) as $vid ) {
+					$vid = (int) $vid;
+					if ( $vid > 0 && get_post_status( $vid ) === 'publish' ) {
+						$visited = true;
+						$plink   = get_permalink( $vid );
+						if ( $plink ) {
+							$url = $plink;
+						}
+						break;
+					}
+				}
+				$subtitle = trim( (string) $row->city . (string) $row->district );
+				if ( $row->address ) {
+					$subtitle = $subtitle !== '' ? $subtitle . ' · ' . $row->address : (string) $row->address;
+				}
+				$out[] = array(
+					'name'     => $name,
+					'lat'      => $lat,
+					'lng'      => $lng,
+					'url'      => $url,
+					'visited'  => $visited ? 1 : 0,
+					'subtitle' => $subtitle,
+				);
+				if ( count( $out ) >= 20 ) {
+					break;
+				}
+			}
+		}
+
 		$response = new WP_REST_Response( $out );
 		$response->header( 'Cache-Control', 'public, max-age=60' );
 		return $response;
