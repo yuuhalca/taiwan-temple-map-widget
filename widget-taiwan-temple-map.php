@@ -86,7 +86,7 @@ class Taiwan_Temple_Map_Widget extends Widget_Base {
 		var mapTitle = document.getElementById("taiwan-map-title");
 		var markersUrl = <?php echo wp_json_encode( $markers_url ); ?>;
 		var searchUrl = <?php echo wp_json_encode( $search_url ); ?>;
-		var MIN_ZOOM_ALL = 10;
+		var MIN_ZOOM_ALL = 8;
 		var displayMode = 'hybrid'; // hybrid | visited | all
 		var mapStyles = <?php
 			// keep styles compact via PHP include of previous array - inline abbreviated
@@ -106,8 +106,8 @@ class Taiwan_Temple_Map_Widget extends Widget_Base {
 		});
 
 		var visitedIcon = {
-			path: google.maps.SymbolPath.CIRCLE, scale: 7,
-			fillColor: '#c0392b', fillOpacity: 1, strokeColor: '#fff', strokeWeight: 1.5
+			path: google.maps.SymbolPath.CIRCLE, scale: 8,
+			fillColor: '#c0392b', fillOpacity: 1, strokeColor: '#fff', strokeWeight: 2
 		};
 		var otherIcon = {
 			path: google.maps.SymbolPath.CIRCLE, scale: 5,
@@ -115,11 +115,13 @@ class Taiwan_Temple_Map_Widget extends Widget_Base {
 		};
 
 		var visitedMarkers = [];
+		var visitedReady = false;
 		var otherMarkers = [];
 		var otherCluster = null;
 		var openInfo = null;
 		var idleTimer = null;
 		var lastFetchKey = '';
+		var fetchSeq = 0;
 
 		function closeInfo() {
 			if (openInfo) { openInfo.close(); openInfo = null; }
@@ -181,6 +183,7 @@ class Taiwan_Temple_Map_Widget extends Widget_Base {
 				m.setMap(map);
 				visitedMarkers.push(m);
 			}
+			visitedReady = true;
 		}
 		function setOthers(list) {
 			clearOthers();
@@ -206,31 +209,40 @@ class Taiwan_Temple_Map_Widget extends Widget_Base {
 		function fetchKey() {
 			return displayMode + '|' + Math.floor(map.getZoom()) + '|' + currentBbox();
 		}
+		function needsNearby(zoom) {
+			return displayMode !== 'visited' && zoom >= MIN_ZOOM_ALL;
+		}
 		function loadMarkers(force) {
 			var key = fetchKey();
 			if (!force && key === lastFetchKey) return;
 			lastFetchKey = key;
 			var zoom = map.getZoom();
+			var seq = ++fetchSeq;
 			var params = new URLSearchParams();
 			params.set('mode', displayMode === 'all' ? 'all' : (displayMode === 'visited' ? 'visited' : 'hybrid'));
-			params.set('zoom', String(zoom));
+			params.set('zoom', String(Math.floor(zoom)));
 			var bbox = currentBbox();
-			if (bbox && (displayMode !== 'visited') && zoom >= MIN_ZOOM_ALL) {
+			if (bbox && needsNearby(zoom)) {
 				params.set('bbox', bbox);
 			}
 			fetch(markersUrl + '?' + params.toString())
 				.then(function(r){ return r.json(); })
 				.then(function(raw){
+					if (seq !== fetchSeq) return; // 古い応答は破棄
 					var items = parseRaw(raw || []);
 					var vis = [], oth = [];
 					for (var i = 0; i < items.length; i++) {
 						if (items[i].visited) vis.push(items[i]); else oth.push(items[i]);
 					}
-					// 訪問は常に差し替え（件数が少ない）
-					setVisited(vis);
+					// 訪問ピンは一度載せたら idle では消さない（空レスポンスでも残す）
+					if (!visitedReady) {
+						if (vis.length) setVisited(vis);
+					} else if (force && vis.length) {
+						setVisited(vis);
+					}
 					if (displayMode === 'visited') {
 						clearOthers();
-					} else if (zoom >= MIN_ZOOM_ALL || displayMode === 'all') {
+					} else if (needsNearby(zoom)) {
 						setOthers(oth);
 					} else {
 						clearOthers();
@@ -245,10 +257,16 @@ class Taiwan_Temple_Map_Widget extends Widget_Base {
 			var z = map.getZoom();
 			if (displayMode === 'visited') {
 				el.textContent = '訪問記がある寺廟だけを表示しています。';
+			} else if (displayMode === 'all') {
+				if (z < MIN_ZOOM_ALL) {
+					el.textContent = 'もう少し拡大すると、この付近の登記データも表示します。';
+				} else {
+					el.textContent = '画面内の寺廟を表示中（最大約900件）。';
+				}
 			} else if (z < MIN_ZOOM_ALL) {
-				el.textContent = '広域では訪問ピンのみ。ズームすると付近の登記データも表示します。';
+				el.textContent = 'いまは赤い訪問ピンのみ。拡大／地域ボタンで付近の登記（暗色）も出ます。';
 			} else {
-				el.textContent = 'この付近の寺廟を表示中（最大約900件）。';
+				el.textContent = '訪問ピン＋この付近の登記データを表示中（最大約900件）。';
 			}
 		}
 
@@ -281,9 +299,9 @@ class Taiwan_Temple_Map_Widget extends Widget_Base {
 					var g = this.getAttribute('data-go');
 					if (g === 'tw') { map.panTo({lat:23.823538,lng:121.030859}); map.setZoom(7); }
 					if (g === 'tn') { map.panTo({lat:25.0169639,lng:121.2261857}); map.setZoom(10); }
-					if (g === 'tc') { map.panTo({lat:24.18492,lng:120.3545689}); map.setZoom(9.6); }
-					if (g === 'te') { map.panTo({lat:23.9973188,lng:121.638203}); map.setZoom(9.3); }
-					if (g === 'ts') { map.panTo({lat:22.7256725,lng:120.4536938}); map.setZoom(9.13); }
+					if (g === 'tc') { map.panTo({lat:24.18492,lng:120.3545689}); map.setZoom(9); }
+					if (g === 'te') { map.panTo({lat:23.9973188,lng:121.638203}); map.setZoom(9); }
+					if (g === 'ts') { map.panTo({lat:22.7256725,lng:120.4536938}); map.setZoom(9); }
 				};
 			}
 		}
@@ -336,7 +354,7 @@ class Taiwan_Temple_Map_Widget extends Widget_Base {
 			'<span><i class="tt-map-dot u"></i>登記データ</span>' +
 			'</div>' +
 			'<div>' +
-			'<label><input type="radio" name="tt-map-mode" value="hybrid" checked> 自動</label>' +
+			'<label><input type="radio" name="tt-map-mode" value="hybrid" checked> 標準</label>' +
 			'<label><input type="radio" name="tt-map-mode" value="visited"> 訪問のみ</label>' +
 			'<label><input type="radio" name="tt-map-mode" value="all"> この付近</label>' +
 			'</div>' +
@@ -345,7 +363,7 @@ class Taiwan_Temple_Map_Widget extends Widget_Base {
 			'<button type="button" id="tt-map-go">検索</button>' +
 			'</div>' +
 			'<ul class="tt-map-suggest" id="tt-map-suggest" hidden></ul>' +
-			'<p class="tt-map-hint" id="tt-map-hint"></p>';
+			'<p class="tt-map-hint" id="tt-map-hint">標準：広域は訪問ピンのみ。拡大すると付近の登記も表示。</p>';
 		map.controls[google.maps.ControlPosition.LEFT_TOP].push(panel);
 
 		panel.addEventListener('change', function(e) {

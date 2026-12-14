@@ -11,7 +11,8 @@ class TT_Map_Markers {
 	const CACHE_KEY   = 'tt_map_markers_v2';
 	const CACHE_TTL   = DAY_IN_SECONDS;
 	const MAX_RETURN  = 900;
-	const MIN_ZOOM_ALL = 10;
+	// 広域（台湾全体〜）は訪問のみ。地域ズーム（北部ボタン等）から付近の未訪問も返す。
+	const MIN_ZOOM_ALL = 8;
 
 	public static function init() {
 		add_action( 'rest_api_init', array( __CLASS__, 'register_rest' ) );

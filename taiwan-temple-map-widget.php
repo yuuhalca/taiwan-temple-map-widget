@@ -2,7 +2,7 @@
 /*
 Plugin Name: 台湾寺院マップウィジェット
 Description: Elementor用のGoogle Mapsウィジェット。tt_temple / 訪問記事からマーカーを表示。
-Version: 1.2.0
+Version: 1.2.1
 Author: taiwan-temple.com
 */
 
