@@ -1,6 +1,6 @@
 <?php
 /**
- * マップ用マーカーデータ（キャッシュ付き）。
+ * マップ用マーカーデータ（キャッシュ＋ bbox / zoom フィルタ）。
  */
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
@@ -8,8 +8,10 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 class TT_Map_Markers {
 
-	const CACHE_KEY = 'tt_map_markers_v2';
-	const CACHE_TTL = DAY_IN_SECONDS;
+	const CACHE_KEY   = 'tt_map_markers_v2';
+	const CACHE_TTL   = DAY_IN_SECONDS;
+	const MAX_RETURN  = 900;
+	const MIN_ZOOM_ALL = 10;
 
 	public static function init() {
 		add_action( 'rest_api_init', array( __CLASS__, 'register_rest' ) );
@@ -51,15 +53,185 @@ class TT_Map_Markers {
 				'methods'             => 'GET',
 				'permission_callback' => '__return_true',
 				'callback'            => array( __CLASS__, 'rest_markers' ),
+				'args'                => array(
+					'bbox' => array(
+						'description' => 'west,south,east,north',
+						'type'        => 'string',
+						'required'    => false,
+					),
+					'zoom' => array(
+						'type'    => 'number',
+						'required'=> false,
+					),
+					'mode' => array(
+						'type'    => 'string',
+						'required'=> false,
+						'default' => 'hybrid',
+					),
+				),
+			)
+		);
+		register_rest_route(
+			'taiwan-temple/v1',
+			'/map-search',
+			array(
+				'methods'             => 'GET',
+				'permission_callback' => '__return_true',
+				'callback'            => array( __CLASS__, 'rest_search' ),
+				'args'                => array(
+					'q' => array(
+						'type'     => 'string',
+						'required' => true,
+					),
+				),
 			)
 		);
 	}
 
-	public static function rest_markers() {
-		$data = self::get_markers_compact();
+	/**
+	 * @param WP_REST_Request $request Request.
+	 */
+	public static function rest_markers( $request ) {
+		$mode = sanitize_key( (string) $request->get_param( 'mode' ) );
+		if ( ! in_array( $mode, array( 'visited', 'all', 'unvisited', 'hybrid' ), true ) ) {
+			$mode = 'hybrid';
+		}
+		$zoom = $request->get_param( 'zoom' );
+		$zoom = is_numeric( $zoom ) ? (float) $zoom : 7.0;
+		$bbox = self::parse_bbox( (string) $request->get_param( 'bbox' ) );
+
+		$data = self::query_markers( $mode, $zoom, $bbox );
 		$response = new WP_REST_Response( $data );
-		$response->header( 'Cache-Control', 'public, max-age=3600' );
+		$response->header( 'Cache-Control', 'public, max-age=120' );
 		return $response;
+	}
+
+	/**
+	 * @param WP_REST_Request $request Request.
+	 */
+	public static function rest_search( $request ) {
+		$q = trim( (string) $request->get_param( 'q' ) );
+		$q = preg_replace( '/\s+/u', ' ', $q );
+		if ( $q === '' || mb_strlen( $q ) > 40 ) {
+			return new WP_REST_Response( array() );
+		}
+
+		$all = self::get_markers_compact();
+		$out = array();
+		$ql  = mb_strtolower( $q );
+		foreach ( $all as $row ) {
+			$name = isset( $row[0] ) ? (string) $row[0] : '';
+			if ( $name === '' ) {
+				continue;
+			}
+			if ( false === mb_stripos( $name, $q ) && false === mb_strpos( mb_strtolower( $name ), $ql ) ) {
+				continue;
+			}
+			$out[] = array(
+				'name'    => $name,
+				'lat'     => (float) $row[1],
+				'lng'     => (float) $row[2],
+				'url'     => (string) $row[3],
+				'visited' => ! empty( $row[4] ) ? 1 : 0,
+			);
+			if ( count( $out ) >= 20 ) {
+				break;
+			}
+		}
+		$response = new WP_REST_Response( $out );
+		$response->header( 'Cache-Control', 'public, max-age=60' );
+		return $response;
+	}
+
+	/**
+	 * @return array{0:float,1:float,2:float,3:float}|null west,south,east,north
+	 */
+	public static function parse_bbox( $raw ) {
+		$raw = trim( (string) $raw );
+		if ( $raw === '' ) {
+			return null;
+		}
+		$parts = array_map( 'trim', explode( ',', $raw ) );
+		if ( count( $parts ) !== 4 ) {
+			return null;
+		}
+		$west  = (float) $parts[0];
+		$south = (float) $parts[1];
+		$east  = (float) $parts[2];
+		$north = (float) $parts[3];
+		if ( ! is_finite( $west ) || ! is_finite( $south ) || ! is_finite( $east ) || ! is_finite( $north ) ) {
+			return null;
+		}
+		if ( $west >= $east || $south >= $north ) {
+			return null;
+		}
+		return array( $west, $south, $east, $north );
+	}
+
+	/**
+	 * @param string     $mode visited|all|unvisited|hybrid
+	 * @param float      $zoom Zoom level.
+	 * @param array|null $bbox BBox or null.
+	 * @return array<int,array>
+	 */
+	public static function query_markers( $mode, $zoom, $bbox ) {
+		$all = self::get_markers_compact();
+
+		// hybrid: 広域は訪問のみ。深いズームで bbox 内の未訪問も。
+		if ( 'hybrid' === $mode ) {
+			if ( $zoom < self::MIN_ZOOM_ALL ) {
+				return self::filter_rows( $all, 'visited', null, self::MAX_RETURN );
+			}
+			$visited = self::filter_rows( $all, 'visited', null, self::MAX_RETURN );
+			$near    = self::filter_rows( $all, 'unvisited', $bbox, self::MAX_RETURN - count( $visited ) );
+			return array_merge( $visited, $near );
+		}
+
+		if ( 'all' === $mode ) {
+			if ( $zoom < self::MIN_ZOOM_ALL ) {
+				// 全件モードでも広域は訪問のみ（重さ対策）。深いズームで bbox 必須。
+				return self::filter_rows( $all, 'visited', null, self::MAX_RETURN );
+			}
+			return self::filter_rows( $all, 'all', $bbox, self::MAX_RETURN );
+		}
+
+		return self::filter_rows( $all, $mode, ( 'visited' === $mode ) ? null : $bbox, self::MAX_RETURN );
+	}
+
+	/**
+	 * @param array      $rows Compact rows.
+	 * @param string     $mode visited|all|unvisited
+	 * @param array|null $bbox BBox.
+	 * @param int        $limit Max rows.
+	 * @return array<int,array>
+	 */
+	public static function filter_rows( $rows, $mode, $bbox, $limit ) {
+		$out = array();
+		foreach ( $rows as $row ) {
+			if ( ! is_array( $row ) || count( $row ) < 5 ) {
+				continue;
+			}
+			$lat = (float) $row[1];
+			$lng = (float) $row[2];
+			$vis = ! empty( $row[4] );
+			if ( 'visited' === $mode && ! $vis ) {
+				continue;
+			}
+			if ( 'unvisited' === $mode && $vis ) {
+				continue;
+			}
+			if ( $bbox ) {
+				list( $west, $south, $east, $north ) = $bbox;
+				if ( $lng < $west || $lng > $east || $lat < $south || $lat > $north ) {
+					continue;
+				}
+			}
+			$out[] = $row;
+			if ( count( $out ) >= $limit ) {
+				break;
+			}
+		}
+		return $out;
 	}
 
 	/**
