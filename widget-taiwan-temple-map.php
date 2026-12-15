@@ -140,7 +140,7 @@ class Taiwan_Temple_Map_Widget extends Widget_Base {
 		<section class="tt-map-section" id="tt-map-section" aria-labelledby="tt-map-heading">
 			<header class="tt-map-head">
 				<h2 id="tt-map-heading">地図から探す</h2>
-				<p>寺廟名・住所・駅や建物名で探せます。現地では「現在地付近」で近い寺廟を表示し、ピンや詳細からナビできます。</p>
+				<p>台湾の登記寺廟（約1.2万件）を地図と検索で探せます。赤いピンは訪問記あり、暗色は登記データです。広域では登記を間引き表示し、ズームすると付近のすべてが出ます。</p>
 			</header>
 			<div class="tt-map-toolbar">
 				<div class="tt-map-search">
@@ -163,7 +163,7 @@ class Taiwan_Temple_Map_Widget extends Widget_Base {
 					<button type="button" id="tt-map-near">現在地付近</button>
 					<button type="button" id="tt-map-fs">地図を全画面</button>
 				</div>
-				<p class="tt-map-hint" id="tt-map-hint">標準：広域は訪問ピンのみ。拡大すると付近の登記も表示。スマホは全画面にすると地図操作がしやすいです。</p>
+				<p class="tt-map-hint" id="tt-map-hint">標準：広域でも登記ピンを間引き表示（約1.2万件中）。拡大するとこの付近の詳細が出ます。名前検索でも全件から探せます。</p>
 			</div>
 			<div class="tt-map-frame" id="tt-map-frame">
 				<div id="taiwan-map-title">台湾寺マップ</div>
@@ -376,10 +376,9 @@ class Taiwan_Temple_Map_Widget extends Widget_Base {
 					}
 					if (displayMode === 'visited') {
 						clearOthers();
-					} else if (needsNearby(zoom)) {
-						setOthers(oth);
 					} else {
-						clearOthers();
+						// 広域は間引き登記、ズーム後は付近の登記
+						setOthers(oth);
 					}
 					updateHint();
 				})
@@ -389,18 +388,13 @@ class Taiwan_Temple_Map_Widget extends Widget_Base {
 			var el = document.getElementById('tt-map-hint');
 			if (!el) return;
 			var z = map.getZoom();
+			var othN = otherMarkers.length;
 			if (displayMode === 'visited') {
 				el.textContent = '訪問記がある寺廟だけを表示しています。';
-			} else if (displayMode === 'all') {
-				if (z < MIN_ZOOM_ALL) {
-					el.textContent = 'もう少し拡大すると、この付近の登記データも表示します。';
-				} else {
-					el.textContent = '画面内の寺廟を表示中（最大約900件）。';
-				}
 			} else if (z < MIN_ZOOM_ALL) {
-				el.textContent = 'いまは赤い訪問ピンのみ。拡大するか、場所を検索すると付近の登記（暗色）も出ます。';
+				el.textContent = '広域表示：訪問ピン＋登記の間引き（いま暗色 ' + othN + '件）。拡大するとこの付近の詳細が出ます。検索窓からは全件を探せます。';
 			} else {
-				el.textContent = '訪問ピン＋この付近の登記データを表示中（最大約900件）。';
+				el.textContent = 'この付近の寺廟を表示中（訪問＋登記、最大約900件）。';
 			}
 		}
 
@@ -677,10 +671,17 @@ class Taiwan_Temple_Map_Widget extends Widget_Base {
 			idleTimer = setTimeout(function(){ loadMarkers(false); }, 300);
 		});
 
-		fetch(markersUrl + '?mode=visited&zoom=7')
+		// 初回から hybrid（訪問＋広域の間引き登記）を載せる
+		fetch(markersUrl + '?mode=hybrid&zoom=7')
 			.then(function(r){ return r.json(); })
 			.then(function(raw){
-				setVisited(parseRaw(raw || []));
+				var items = parseRaw(raw || []);
+				var vis = [], oth = [];
+				for (var i = 0; i < items.length; i++) {
+					if (items[i].visited) vis.push(items[i]); else oth.push(items[i]);
+				}
+				if (vis.length) setVisited(vis);
+				setOthers(oth);
 				updateHint();
 			})
 			.catch(function(){});

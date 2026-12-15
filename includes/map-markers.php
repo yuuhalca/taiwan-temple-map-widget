@@ -11,8 +11,10 @@ class TT_Map_Markers {
 	const CACHE_KEY   = 'tt_map_markers_v3';
 	const CACHE_TTL   = DAY_IN_SECONDS;
 	const MAX_RETURN  = 900;
-	// 広域（台湾全体〜）は訪問のみ。ズームが深くなると画面内の未訪問も返す。
+	// ズームが深いと bbox 内の未訪問を返す。広域は訪問＋間引きサンプル。
 	const MIN_ZOOM_ALL = 8;
+	// 台湾全体ビューでも「登記がたくさんある」ことが分かるよう未訪問を間引き表示。
+	const OVERVIEW_UNVISITED = 420;
 
 	public static function init() {
 		add_action( 'rest_api_init', array( __CLASS__, 'register_rest' ) );
@@ -260,25 +262,83 @@ class TT_Map_Markers {
 	public static function query_markers( $mode, $zoom, $bbox ) {
 		$all = self::get_markers_compact();
 
-		// hybrid: 広域は訪問のみ。深いズームで bbox 内の未訪問も。
+		// hybrid: 広域は訪問＋間引き登記。深いズームで bbox 内の未訪問も。
 		if ( 'hybrid' === $mode ) {
-			if ( $zoom < self::MIN_ZOOM_ALL ) {
-				return self::filter_rows( $all, 'visited', null, self::MAX_RETURN );
-			}
 			$visited = self::filter_rows( $all, 'visited', null, self::MAX_RETURN );
-			$near    = self::filter_rows( $all, 'unvisited', $bbox, self::MAX_RETURN - count( $visited ) );
+			if ( $zoom < self::MIN_ZOOM_ALL ) {
+				$sample = self::sample_unvisited( $all, self::OVERVIEW_UNVISITED );
+				return array_merge( $visited, $sample );
+			}
+			$near = self::filter_rows( $all, 'unvisited', $bbox, self::MAX_RETURN - count( $visited ) );
 			return array_merge( $visited, $near );
 		}
 
 		if ( 'all' === $mode ) {
 			if ( $zoom < self::MIN_ZOOM_ALL ) {
-				// 全件モードでも広域は訪問のみ（重さ対策）。深いズームで bbox 必須。
-				return self::filter_rows( $all, 'visited', null, self::MAX_RETURN );
+				$visited = self::filter_rows( $all, 'visited', null, self::MAX_RETURN );
+				$sample  = self::sample_unvisited( $all, self::OVERVIEW_UNVISITED );
+				return array_merge( $visited, $sample );
 			}
 			return self::filter_rows( $all, 'all', $bbox, self::MAX_RETURN );
 		}
 
 		return self::filter_rows( $all, $mode, ( 'visited' === $mode ) ? null : $bbox, self::MAX_RETURN );
+	}
+
+	/**
+	 * 未訪問を格子で間引き、台湾全体にまんべんなく散らす。
+	 *
+	 * @param array $rows Compact rows.
+	 * @param int   $limit Max unvisited.
+	 * @return array<int,array>
+	 */
+	public static function sample_unvisited( $rows, $limit ) {
+		$limit = max( 1, (int) $limit );
+		$bins  = array();
+		$grid  = 18; // 約 18×18 格子
+		$lat0  = 21.5;
+		$lng0  = 118.0;
+		$dlat  = 5.0 / $grid;
+		$dlng  = 5.5 / $grid;
+		foreach ( $rows as $row ) {
+			if ( ! is_array( $row ) || count( $row ) < 5 || ! empty( $row[4] ) ) {
+				continue;
+			}
+			$lat = (float) $row[1];
+			$lng = (float) $row[2];
+			$gi  = (int) floor( ( $lat - $lat0 ) / $dlat );
+			$gj  = (int) floor( ( $lng - $lng0 ) / $dlng );
+			$key = $gi . ':' . $gj;
+			if ( ! isset( $bins[ $key ] ) ) {
+				$bins[ $key ] = $row;
+			}
+		}
+		$out = array_values( $bins );
+		if ( count( $out ) > $limit ) {
+			$out = array_slice( $out, 0, $limit );
+		}
+		// 格子が足りない場合は追加で埋める
+		if ( count( $out ) < $limit ) {
+			$have = array();
+			foreach ( $out as $r ) {
+				$have[ $r[0] . '|' . $r[1] . '|' . $r[2] ] = true;
+			}
+			foreach ( $rows as $row ) {
+				if ( count( $out ) >= $limit ) {
+					break;
+				}
+				if ( ! is_array( $row ) || count( $row ) < 5 || ! empty( $row[4] ) ) {
+					continue;
+				}
+				$k = $row[0] . '|' . $row[1] . '|' . $row[2];
+				if ( isset( $have[ $k ] ) ) {
+					continue;
+				}
+				$out[] = $row;
+				$have[ $k ] = true;
+			}
+		}
+		return $out;
 	}
 
 	/**
