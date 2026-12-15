@@ -7,7 +7,7 @@ Read that first for site status, deploy, and next steps.
 
 ## This repo
 
-- Version **1.5.0** (`0b2f7ed`): Elementor Google Maps widget + REST markers consumer.
+- Version **1.5.0** (`main` latest): Elementor Google Maps widget + REST markers consumer.
 - Production auto-deploys on push to `main` (same webhook as core).
 - Workflow: edit → commit → push `main` → verify https://taiwan-temple.com map.
 
