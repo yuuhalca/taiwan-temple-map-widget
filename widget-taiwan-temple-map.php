@@ -87,12 +87,26 @@ class Taiwan_Temple_Map_Widget extends Widget_Base {
 		.tt-map-modes { display: flex; flex-wrap: wrap; gap: 10px 14px; }
 		.tt-map-modes label { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; }
 		.tt-map-hint { margin: 8px 0 0; font-size: 12.5px; color: #777; }
-		.tt-map-frame {
-			position: relative; width: 100%; height: min(80vh, 720px);
-			border-radius: 10px; overflow: hidden; border: 1px solid #e5e5e5;
-			background: #ecc080;
+		.tt-map-tools { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+		.tt-map-tools button {
+			border: 1px solid #2b4a4f; border-radius: 8px; background: #fff; color: #2b4a4f;
+			padding: 8px 14px; min-height: 42px; cursor: pointer; font-size: 13.5px;
+			font-family: inherit; font-weight: 600;
 		}
-		#map-canvas { width: 100%; height: 100%; }
+		.tt-map-tools button:hover { background: #f5f0e6; }
+		.tt-map-tools button:disabled { opacity: .55; cursor: wait; }
+		.tt-map-frame {
+			position: relative; width: 100%; height: min(70vh, 640px);
+			border-radius: 10px; overflow: hidden; border: 1px solid #e5e5e5;
+			background: #ecc080; touch-action: manipulation;
+		}
+		.tt-map-frame.is-fs {
+			position: fixed; inset: 0; z-index: 100000; width: 100%; height: 100%;
+			border-radius: 0; border: 0; max-height: none;
+		}
+		.tt-map-frame.is-fs #taiwan-map-title { display: none; }
+		#map-canvas { width: 100%; height: 100%; touch-action: manipulation; }
+		.tt-map-frame.is-fs #map-canvas { touch-action: none; }
 		#taiwan-map-title {
 			position: absolute; left: 50%; top: 42%;
 			transform: translate(-50%, -50%);
@@ -106,15 +120,27 @@ class Taiwan_Temple_Map_Widget extends Widget_Base {
 			top: 18px; left: 18px; transform: none; font-size: 16px;
 			letter-spacing: 0.06em; opacity: 0.7;
 		}
+		.tt-iw { font-size: 13px; line-height: 1.45; max-width: 220px; color: #333; }
+		.tt-iw a { color: #cc3366; font-weight: 700; text-decoration: none; }
+		.tt-iw small { display: block; margin-top: 2px; color: #777; font-weight: 400; }
+		.tt-iw-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+		.tt-iw-actions a {
+			display: inline-flex; align-items: center; justify-content: center;
+			min-height: 32px; padding: 4px 10px; border-radius: 6px; font-size: 12.5px; font-weight: 700;
+		}
+		.tt-iw-nav { background: #d9453a; color: #fff !important; }
+		.tt-iw-detail { background: #f5f0e6; color: #2b4a4f !important; }
+		body.tt-map-fs-lock { overflow: hidden; touch-action: none; }
 		@media (min-width: 821px) {
 			.tt-map-section { padding: 12px 24px 36px; }
 			.tt-map-head h2 { font-size: 28px; }
+			.tt-map-frame { height: min(80vh, 720px); }
 		}
 		</style>
 		<section class="tt-map-section" id="tt-map-section" aria-labelledby="tt-map-heading">
 			<header class="tt-map-head">
 				<h2 id="tt-map-heading">地図から探す</h2>
-				<p>寺廟名・住所・駅や建物名で場所を探せます。赤いピンは訪問記あり、暗色は登記データです。</p>
+				<p>寺廟名・住所・駅や建物名で探せます。現地では「現在地付近」で近い寺廟を表示し、ピンや詳細からナビできます。</p>
 			</header>
 			<div class="tt-map-toolbar">
 				<div class="tt-map-search">
@@ -133,9 +159,13 @@ class Taiwan_Temple_Map_Widget extends Widget_Base {
 						<label><input type="radio" name="tt-map-mode" value="all"> この付近</label>
 					</div>
 				</div>
-				<p class="tt-map-hint" id="tt-map-hint">標準：広域は訪問ピンのみ。拡大すると付近の登記も表示。</p>
+				<div class="tt-map-tools">
+					<button type="button" id="tt-map-near">現在地付近</button>
+					<button type="button" id="tt-map-fs">地図を全画面</button>
+				</div>
+				<p class="tt-map-hint" id="tt-map-hint">標準：広域は訪問ピンのみ。拡大すると付近の登記も表示。スマホは全画面にすると地図操作がしやすいです。</p>
 			</div>
-			<div class="tt-map-frame">
+			<div class="tt-map-frame" id="tt-map-frame">
 				<div id="taiwan-map-title">台湾寺マップ</div>
 				<div id="map-canvas"></div>
 			</div>
@@ -145,12 +175,15 @@ class Taiwan_Temple_Map_Widget extends Widget_Base {
 		<script>
 		(function(){
 		var mapDiv = document.getElementById("map-canvas");
+		var mapFrame = document.getElementById("tt-map-frame");
 		var mapTitle = document.getElementById("taiwan-map-title");
 		var markersUrl = <?php echo wp_json_encode( $markers_url ); ?>;
 		var searchUrl = <?php echo wp_json_encode( $search_url ); ?>;
 		var MIN_ZOOM_ALL = 8;
 		var PLACE_ZOOM = 14;
+		var NEAR_ZOOM = 14;
 		var displayMode = 'hybrid';
+		var isTouch = window.matchMedia('(hover: none), (pointer: coarse)').matches;
 		var mapStyles = <?php
 			echo json_encode( array(
 				array( 'featureType' => 'all', 'elementType' => 'geometry', 'stylers' => array( array( 'color' => '#cb8536' ) ) ),
@@ -165,7 +198,9 @@ class Taiwan_Temple_Map_Widget extends Widget_Base {
 			styles: mapStyles,
 			mapTypeControl: false,
 			streetViewControl: true,
-			fullscreenControl: true
+			fullscreenControl: false,
+			// スマホ: 1本指スクロールはページ優先、地図移動は2本指（ページ拡大との衝突を減らす）
+			gestureHandling: isTouch ? 'cooperative' : 'greedy'
 		});
 
 		var visitedIcon = {
@@ -187,6 +222,8 @@ class Taiwan_Temple_Map_Widget extends Widget_Base {
 		var fetchSeq = 0;
 		var searchTimer = null;
 		var searchSeq = 0;
+		var meMarker = null;
+		var meAccuracy = null;
 		var placesService = null;
 		var autocompleteService = null;
 		try {
@@ -199,8 +236,21 @@ class Taiwan_Temple_Map_Widget extends Widget_Base {
 				return ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c];
 			});
 		}
+		function navUrl(lat, lng) {
+			return 'https://www.google.com/maps/dir/?api=1&destination='
+				+ encodeURIComponent((+lat) + ',' + (+lng)) + '&travelmode=walking';
+		}
 		function closeInfo() {
 			if (openInfo) { openInfo.close(); openInfo = null; }
+		}
+		function iwHtml(item) {
+			return '<div class="tt-iw">'
+				+ '<a href="'+esc(item.url)+'">'+esc(item.name)+'</a>'
+				+ '<small>'+(item.visited ? '訪問記あり' : '登記データ')+'</small>'
+				+ '<div class="tt-iw-actions">'
+				+ '<a class="tt-iw-nav" href="'+esc(navUrl(item.lat, item.lng))+'" target="_blank" rel="noopener">ナビ</a>'
+				+ '<a class="tt-iw-detail" href="'+esc(item.url)+'">詳細</a>'
+				+ '</div></div>';
 		}
 		function makeMarker(item) {
 			var m = new google.maps.Marker({
@@ -209,10 +259,7 @@ class Taiwan_Temple_Map_Widget extends Widget_Base {
 				zIndex: item.visited ? 2 : 1,
 				title: item.name
 			});
-			var iw = new google.maps.InfoWindow({
-				content: '<div class="sample"><a href="'+esc(item.url)+'">'+esc(item.name)+'</a><br><small>'
-					+ (item.visited ? '訪問記あり' : '登記データ') + '</small></div>'
-			});
+			var iw = new google.maps.InfoWindow({ content: iwHtml(item) });
 			m.addListener('click', function() {
 				closeInfo();
 				iw.open(map, m);
@@ -427,8 +474,11 @@ class Taiwan_Temple_Map_Widget extends Widget_Base {
 				}
 				closeInfo();
 				var iw = new google.maps.InfoWindow({
-					content: '<div class="sample"><strong>' + esc(place.name || '場所') + '</strong><br><small>'
-						+ esc(place.formatted_address || '地図上の場所') + '</small></div>',
+					content: '<div class="tt-iw"><strong>' + esc(place.name || '場所') + '</strong>'
+						+ '<small>' + esc(place.formatted_address || '地図上の場所') + '</small>'
+						+ '<div class="tt-iw-actions">'
+						+ '<a class="tt-iw-nav" href="'+esc(navUrl(lat, lng))+'" target="_blank" rel="noopener">ナビ</a>'
+						+ '</div></div>',
 					position: { lat: lat, lng: lng }
 				});
 				iw.open(map);
@@ -500,12 +550,88 @@ class Taiwan_Temple_Map_Widget extends Widget_Base {
 			searchTimer = setTimeout(runSearch, 280);
 		}
 
+		function setFullscreen(on) {
+			if (!mapFrame) return;
+			var btn = document.getElementById('tt-map-fs');
+			if (on) {
+				mapFrame.classList.add('is-fs');
+				document.body.classList.add('tt-map-fs-lock');
+				map.setOptions({ gestureHandling: 'greedy' });
+				if (btn) btn.textContent = '全画面を閉じる';
+			} else {
+				mapFrame.classList.remove('is-fs');
+				document.body.classList.remove('tt-map-fs-lock');
+				map.setOptions({ gestureHandling: isTouch ? 'cooperative' : 'greedy' });
+				if (btn) btn.textContent = '地図を全画面';
+			}
+			setTimeout(function(){ google.maps.event.trigger(map, 'resize'); }, 50);
+		}
+		function goNearMe() {
+			var btn = document.getElementById('tt-map-near');
+			var hint = document.getElementById('tt-map-hint');
+			if (!navigator.geolocation) {
+				if (hint) hint.textContent = 'この端末では現在地を取得できません。地名検索をご利用ください。';
+				return;
+			}
+			if (btn) btn.disabled = true;
+			if (hint) hint.textContent = '現在地を取得しています…';
+			navigator.geolocation.getCurrentPosition(function(pos) {
+				if (btn) btn.disabled = false;
+				var lat = pos.coords.latitude, lng = pos.coords.longitude;
+				if (meMarker) meMarker.setMap(null);
+				if (meAccuracy) meAccuracy.setMap(null);
+				meMarker = new google.maps.Marker({
+					position: { lat: lat, lng: lng },
+					map: map,
+					title: '現在地',
+					zIndex: 5,
+					icon: {
+						path: google.maps.SymbolPath.CIRCLE, scale: 9,
+						fillColor: '#1a73e8', fillOpacity: 1,
+						strokeColor: '#fff', strokeWeight: 2
+					}
+				});
+				var acc = pos.coords.accuracy || 80;
+				meAccuracy = new google.maps.Circle({
+					map: map, center: { lat: lat, lng: lng },
+					radius: Math.min(Math.max(acc, 40), 400),
+					fillColor: '#1a73e8', fillOpacity: 0.12,
+					strokeColor: '#1a73e8', strokeOpacity: 0.35, strokeWeight: 1
+				});
+				map.panTo({ lat: lat, lng: lng });
+				map.setZoom(NEAR_ZOOM);
+				displayMode = 'hybrid';
+				var radios = document.querySelectorAll('input[name="tt-map-mode"]');
+				for (var i = 0; i < radios.length; i++) {
+					radios[i].checked = (radios[i].value === 'hybrid');
+				}
+				lastFetchKey = '';
+				loadMarkers(true);
+				if (hint) hint.textContent = '現在地付近の寺廟を表示しています。ピンを押すとナビできます。';
+				if (isTouch && mapFrame && !mapFrame.classList.contains('is-fs')) {
+					setFullscreen(true);
+				}
+			}, function(err) {
+				if (btn) btn.disabled = false;
+				var msg = '現在地を取得できませんでした。';
+				if (err && err.code === 1) msg = '現在地の許可が必要です。ブラウザの設定で位置情報を許可してください。';
+				if (hint) hint.textContent = msg + ' 地名検索でも探せます。';
+			}, { enableHighAccuracy: true, timeout: 12000, maximumAge: 30000 });
+		}
+
 		document.querySelector('.tt-map-modes').addEventListener('change', function(e) {
 			if (e.target && e.target.name === 'tt-map-mode') {
 				displayMode = e.target.value;
 				lastFetchKey = '';
 				loadMarkers(true);
 			}
+		});
+		document.getElementById('tt-map-near').onclick = goNearMe;
+		document.getElementById('tt-map-fs').onclick = function() {
+			setFullscreen(!(mapFrame && mapFrame.classList.contains('is-fs')));
+		};
+		document.addEventListener('keydown', function(e){
+			if (e.key === 'Escape' && mapFrame && mapFrame.classList.contains('is-fs')) setFullscreen(false);
 		});
 		document.getElementById('tt-map-go').onclick = runSearch;
 		document.getElementById('tt-map-q').addEventListener('keydown', function(e){
