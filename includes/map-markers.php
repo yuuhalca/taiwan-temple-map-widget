@@ -8,7 +8,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 class TT_Map_Markers {
 
-	const CACHE_KEY   = 'tt_map_markers_v2';
+	const CACHE_KEY   = 'tt_map_markers_v3';
 	const CACHE_TTL   = DAY_IN_SECONDS;
 	const MAX_RETURN  = 900;
 	// 広域（台湾全体〜）は訪問のみ。ズームが深くなると画面内の未訪問も返す。
@@ -133,13 +133,15 @@ class TT_Map_Markers {
 			}
 			$key = $name . '|' . round( (float) $row[1], 5 ) . '|' . round( (float) $row[2], 5 );
 			$seen[ $key ] = true;
+			$temple_url    = isset( $row[5] ) && $row[5] !== '' ? (string) $row[5] : (string) $row[3];
 			$out[]         = array(
-				'name'     => $name,
-				'lat'      => (float) $row[1],
-				'lng'      => (float) $row[2],
-				'url'      => (string) $row[3],
-				'visited'  => ! empty( $row[4] ) ? 1 : 0,
-				'subtitle' => '',
+				'name'       => $name,
+				'lat'        => (float) $row[1],
+				'lng'        => (float) $row[2],
+				'url'        => (string) $row[3],
+				'visited'    => ! empty( $row[4] ) ? 1 : 0,
+				'temple_url' => $temple_url,
+				'subtitle'   => '',
 			);
 			if ( count( $out ) >= 12 ) {
 				break;
@@ -186,8 +188,9 @@ class TT_Map_Markers {
 					continue;
 				}
 				$seen[ $key ] = true;
-				$visited      = false;
-				$url          = home_url( user_trailingslashit( 'temple/' . $row->post_name ) );
+				$visited    = false;
+				$temple_url = home_url( user_trailingslashit( 'temple/' . $row->post_name ) );
+				$url        = $temple_url;
 				foreach ( preg_split( '/[^0-9]+/', (string) $row->visits ) as $vid ) {
 					$vid = (int) $vid;
 					if ( $vid > 0 && get_post_status( $vid ) === 'publish' ) {
@@ -204,12 +207,13 @@ class TT_Map_Markers {
 					$subtitle = $subtitle !== '' ? $subtitle . ' · ' . $row->address : (string) $row->address;
 				}
 				$out[] = array(
-					'name'     => $name,
-					'lat'      => $lat,
-					'lng'      => $lng,
-					'url'      => $url,
-					'visited'  => $visited ? 1 : 0,
-					'subtitle' => $subtitle,
+					'name'       => $name,
+					'lat'        => $lat,
+					'lng'        => $lng,
+					'url'        => $url,
+					'visited'    => $visited ? 1 : 0,
+					'temple_url' => $temple_url,
+					'subtitle'   => $subtitle,
 				);
 				if ( count( $out ) >= 20 ) {
 					break;
@@ -314,7 +318,8 @@ class TT_Map_Markers {
 	}
 
 	/**
-	 * コンパクト配列: [name, lat, lng, url, visited(0|1)]
+	 * コンパクト配列: [name, lat, lng, url, visited(0|1), temple_url]
+	 * url = 訪問時は訪問記事、未訪問は寺廟ページ。temple_url は常に寺廟ページ。
 	 *
 	 * @return array<int,array>
 	 */
@@ -323,24 +328,27 @@ class TT_Map_Markers {
 		if ( ! $force && $file && is_readable( $file ) ) {
 			$raw = file_get_contents( $file );
 			$j   = json_decode( (string) $raw, true );
-			if ( is_array( $j ) ) {
+			// v3: 6要素。古いキャッシュは破棄。
+			if ( is_array( $j ) && isset( $j[0] ) && is_array( $j[0] ) && count( $j[0] ) >= 6 ) {
 				return $j;
 			}
 		}
 		$cached = $force ? false : get_transient( self::CACHE_KEY );
-		if ( is_array( $cached ) ) {
+		if ( is_array( $cached ) && isset( $cached[0] ) && is_array( $cached[0] ) && count( $cached[0] ) >= 6 ) {
 			return $cached;
 		}
 
 		$rows = self::build_markers();
 		$out  = array();
 		foreach ( $rows as $r ) {
-			$out[] = array(
+			$temple_url = ! empty( $r['temple_url'] ) ? $r['temple_url'] : $r['url'];
+			$out[]      = array(
 				$r['name'],
 				round( (float) $r['lat'], 5 ),
 				round( (float) $r['lng'], 5 ),
 				$r['url'],
 				! empty( $r['visited'] ) ? 1 : 0,
+				$temple_url,
 			);
 		}
 		set_transient( self::CACHE_KEY, $out, self::CACHE_TTL );
@@ -351,7 +359,7 @@ class TT_Map_Markers {
 	}
 
 	/**
-	 * @return array<int,array{name:string,lat:float,lng:float,url:string,visited:bool}>
+	 * @return array<int,array{name:string,lat:float,lng:float,url:string,visited:bool,temple_url:string}>
 	 */
 	public static function build_markers() {
 		$marker_data = array();
@@ -378,8 +386,9 @@ class TT_Map_Markers {
 				if ( $lat < 21.5 || $lat > 26.5 || $lng < 118.0 || $lng > 123.5 ) {
 					continue;
 				}
-				$visited = false;
-				$url     = home_url( user_trailingslashit( 'temple/' . $row->post_name ) );
+				$temple_url = home_url( user_trailingslashit( 'temple/' . $row->post_name ) );
+				$url        = $temple_url;
+				$visited    = false;
 				foreach ( preg_split( '/[^0-9]+/', (string) $row->visits ) as $vid ) {
 					$vid = (int) $vid;
 					if ( $vid <= 0 ) {
@@ -395,11 +404,12 @@ class TT_Map_Markers {
 					}
 				}
 				$marker_data[] = array(
-					'name'    => $row->post_title,
-					'lat'     => $lat,
-					'lng'     => $lng,
-					'url'     => $url,
-					'visited' => $visited,
+					'name'       => $row->post_title,
+					'lat'        => $lat,
+					'lng'        => $lng,
+					'url'        => $url,
+					'visited'    => $visited,
+					'temple_url' => $temple_url,
 				);
 			}
 			return $marker_data;
@@ -427,12 +437,14 @@ class TT_Map_Markers {
 			if ( $lat < 21.5 || $lat > 26.5 || $lng < 118.0 || $lng > 123.5 ) {
 				continue;
 			}
+			$plink = get_permalink( $post );
 			$marker_data[] = array(
-				'name'    => get_the_title( $post ),
-				'lat'     => $lat,
-				'lng'     => $lng,
-				'url'     => get_permalink( $post ),
-				'visited' => true,
+				'name'       => get_the_title( $post ),
+				'lat'        => $lat,
+				'lng'        => $lng,
+				'url'        => $plink,
+				'visited'    => true,
+				'temple_url' => $plink,
 			);
 		}
 		return $marker_data;

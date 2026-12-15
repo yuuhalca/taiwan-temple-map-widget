@@ -244,13 +244,20 @@ class Taiwan_Temple_Map_Widget extends Widget_Base {
 			if (openInfo) { openInfo.close(); openInfo = null; }
 		}
 		function iwHtml(item) {
+			var templeUrl = item.temple_url || item.url;
+			var actions = '<div class="tt-iw-actions">'
+				+ '<a class="tt-iw-nav" href="'+esc(navUrl(item.lat, item.lng))+'" target="_blank" rel="noopener">ナビ</a>';
+			if (item.visited) {
+				actions += '<a class="tt-iw-detail" href="'+esc(item.url)+'">訪問記</a>'
+					+ '<a class="tt-iw-detail" href="'+esc(templeUrl)+'">寺廟DB</a>';
+			} else {
+				actions += '<a class="tt-iw-detail" href="'+esc(templeUrl)+'">寺廟DB</a>';
+			}
+			actions += '</div>';
 			return '<div class="tt-iw">'
-				+ '<a href="'+esc(item.url)+'">'+esc(item.name)+'</a>'
+				+ '<strong>'+esc(item.name)+'</strong>'
 				+ '<small>'+(item.visited ? '訪問記あり' : '登記データ')+'</small>'
-				+ '<div class="tt-iw-actions">'
-				+ '<a class="tt-iw-nav" href="'+esc(navUrl(item.lat, item.lng))+'" target="_blank" rel="noopener">ナビ</a>'
-				+ '<a class="tt-iw-detail" href="'+esc(item.url)+'">詳細</a>'
-				+ '</div></div>';
+				+ actions + '</div>';
 		}
 		function makeMarker(item) {
 			var m = new google.maps.Marker({
@@ -274,11 +281,15 @@ class Taiwan_Temple_Map_Widget extends Widget_Base {
 			for (var i = 0; i < raw.length; i++) {
 				var row = raw[i];
 				if (Array.isArray(row)) {
-					out.push({ name: row[0], lat: row[1], lng: row[2], url: row[3], visited: !!row[4] });
+					out.push({
+						name: row[0], lat: row[1], lng: row[2], url: row[3],
+						visited: !!row[4], temple_url: row[5] || row[3]
+					});
 				} else if (row && row.name) {
 					out.push({
 						name: row.name, lat: +row.lat, lng: +row.lng,
 						url: row.url, visited: !!row.visited,
+						temple_url: row.temple_url || row.url,
 						subtitle: row.subtitle || ''
 					});
 				}
