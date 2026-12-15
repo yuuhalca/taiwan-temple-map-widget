@@ -100,6 +100,17 @@ class Taiwan_Temple_Map_Widget extends Widget_Base {
 			border-radius: 10px; overflow: hidden; border: 1px solid #e5e5e5;
 			background: #ecc080; touch-action: manipulation;
 		}
+		.tt-map-frame.is-loading:after {
+			content: "地図を読み込み中…"; position: absolute; inset: 0; z-index: 3;
+			display: flex; align-items: center; justify-content: center;
+			background: rgba(236,192,128,.55); color: #2b4a4f; font-size: 14px; font-weight: 600;
+		}
+		.tt-map-frame.is-error:after {
+			content: "地図を表示できませんでした。再読み込みしてください。";
+			position: absolute; inset: 0; z-index: 3; display: flex; align-items: center;
+			justify-content: center; text-align: center; padding: 16px;
+			background: rgba(255,255,255,.8); color: #833; font-size: 14px;
+		}
 		.tt-map-frame.is-fs {
 			position: fixed; inset: 0; z-index: 100000; width: 100%; height: 100%;
 			border-radius: 0; border: 0; max-height: none;
@@ -170,28 +181,87 @@ class Taiwan_Temple_Map_Widget extends Widget_Base {
 				<div id="map-canvas"></div>
 			</div>
 		</section>
-		<script src="//maps.googleapis.com/maps/api/js?key=<?php echo esc_attr( $api_key ); ?>&libraries=places,geometry"></script>
-		<script src="https://unpkg.com/@googlemaps/markerclusterer/dist/index.min.js"></script>
 		<script>
+		window.TT_MAP_BOOT = {
+			key: <?php echo wp_json_encode( $api_key ); ?>,
+			markersUrl: <?php echo wp_json_encode( $markers_url ); ?>,
+			searchUrl: <?php echo wp_json_encode( $search_url ); ?>,
+			styles: <?php
+				echo wp_json_encode( array(
+					array( 'featureType' => 'all', 'elementType' => 'geometry', 'stylers' => array( array( 'color' => '#cb8536' ) ) ),
+					array( 'featureType' => 'all', 'elementType' => 'labels.icon', 'stylers' => array( array( 'visibility' => 'off' ) ) ),
+					array( 'featureType' => 'water', 'elementType' => 'all', 'stylers' => array( array( 'color' => '#ecc080' ), array( 'lightness' => -20 ) ) ),
+					array( 'featureType' => 'road', 'elementType' => 'geometry', 'stylers' => array( array( 'lightness' => 10 ), array( 'saturation' => -30 ) ) ),
+				) );
+			?>
+		};
 		(function(){
+			var frame = document.getElementById('tt-map-frame');
+			if (!frame) return;
+			var started = false;
+			function loadScript(src) {
+				return new Promise(function(resolve, reject) {
+					var s = document.createElement('script');
+					s.src = src;
+					s.async = true;
+					s.onload = function(){ resolve(); };
+					s.onerror = function(){ reject(new Error('script')); };
+					document.head.appendChild(s);
+				});
+			}
+			function boot() {
+				if (started) return;
+				started = true;
+				frame.classList.add('is-loading');
+				frame.classList.remove('is-error');
+				var key = (window.TT_MAP_BOOT && window.TT_MAP_BOOT.key) || '';
+				var mapsUrl = 'https://maps.googleapis.com/maps/api/js?key=' + encodeURIComponent(key) + '&libraries=places,geometry';
+				var clusterUrl = 'https://unpkg.com/@googlemaps/markerclusterer/dist/index.min.js';
+				Promise.resolve()
+					.then(function(){ return (window.google && google.maps) ? null : loadScript(mapsUrl); })
+					.then(function(){ return (window.markerClusterer) ? null : loadScript(clusterUrl); })
+					.then(function(){
+						if (typeof window.ttMapInit === 'function') window.ttMapInit();
+						frame.classList.remove('is-loading');
+					})
+					.catch(function(){
+						frame.classList.remove('is-loading');
+						frame.classList.add('is-error');
+					});
+			}
+			if ('IntersectionObserver' in window) {
+				var io = new IntersectionObserver(function(entries){
+					if (entries[0] && entries[0].isIntersecting) {
+						io.disconnect();
+						boot();
+					}
+				}, { rootMargin: '240px 0px' });
+				io.observe(frame);
+			} else {
+				boot();
+			}
+			document.addEventListener('click', function(e){
+				var t = e.target;
+				if (!started && t && (t.id === 'tt-map-near' || t.id === 'tt-map-fs' || t.id === 'tt-map-go')) boot();
+			});
+		})();
+		</script>
+		<script>
+		window.ttMapInit = function(){
+		if (window.__ttMapInited) return;
+		window.__ttMapInited = true;
+		var cfg = window.TT_MAP_BOOT || {};
 		var mapDiv = document.getElementById("map-canvas");
 		var mapFrame = document.getElementById("tt-map-frame");
 		var mapTitle = document.getElementById("taiwan-map-title");
-		var markersUrl = <?php echo wp_json_encode( $markers_url ); ?>;
-		var searchUrl = <?php echo wp_json_encode( $search_url ); ?>;
+		var markersUrl = cfg.markersUrl;
+		var searchUrl = cfg.searchUrl;
 		var MIN_ZOOM_ALL = 8;
 		var PLACE_ZOOM = 14;
 		var NEAR_ZOOM = 14;
 		var displayMode = 'hybrid';
 		var isTouch = window.matchMedia('(hover: none), (pointer: coarse)').matches;
-		var mapStyles = <?php
-			echo json_encode( array(
-				array( 'featureType' => 'all', 'elementType' => 'geometry', 'stylers' => array( array( 'color' => '#cb8536' ) ) ),
-				array( 'featureType' => 'all', 'elementType' => 'labels.icon', 'stylers' => array( array( 'visibility' => 'off' ) ) ),
-				array( 'featureType' => 'water', 'elementType' => 'all', 'stylers' => array( array( 'color' => '#ecc080' ), array( 'lightness' => -20 ) ) ),
-				array( 'featureType' => 'road', 'elementType' => 'geometry', 'stylers' => array( array( 'lightness' => 10 ), array( 'saturation' => -30 ) ) ),
-			) );
-		?>;
+		var mapStyles = cfg.styles || [];
 		var map = new google.maps.Map(mapDiv, {
 			center: new google.maps.LatLng(23.823538, 121.030859),
 			zoom: 7,
@@ -685,7 +755,7 @@ class Taiwan_Temple_Map_Widget extends Widget_Base {
 				updateHint();
 			})
 			.catch(function(){});
-		})();
+		};
 		</script>
 		<?php
 	}
