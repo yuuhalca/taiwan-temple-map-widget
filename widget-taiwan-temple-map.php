@@ -141,6 +141,32 @@ class Taiwan_Temple_Map_Widget extends Widget_Base {
 		}
 		.tt-iw-nav { background: #d9453a; color: #fff !important; }
 		.tt-iw-detail { background: #f5f0e6; color: #2b4a4f !important; }
+		/* 全画面ボタン: 地図右上に重ねるアイコン（Google マップ標準コントロール風）。全画面中も地図枠の中にあるので押せる */
+		.tt-map-fs-btn {
+			position: absolute; top: 10px; right: 10px; z-index: 5;
+			width: 44px; height: 44px; padding: 0; margin: 0;
+			display: flex; align-items: center; justify-content: center;
+			border: 0; border-radius: 2px; background: #fff; color: #666; cursor: pointer;
+			box-shadow: rgba(0, 0, 0, 0.3) 0 1px 4px -1px;
+			-webkit-tap-highlight-color: transparent;
+		}
+		/* テーマ（Hello Elementor）の button:hover / button:focus の配色を打ち消す */
+		.tt-map-frame .tt-map-fs-btn,
+		.tt-map-frame .tt-map-fs-btn:hover,
+		.tt-map-frame .tt-map-fs-btn:focus,
+		.tt-map-frame .tt-map-fs-btn:active {
+			background-color: #fff; color: #666; border: 0;
+		}
+		.tt-map-frame .tt-map-fs-btn:hover { background-color: #f5f5f5; }
+		.tt-map-frame .tt-map-fs-btn:focus-visible { outline: 2px solid #2b4a4f; outline-offset: 2px; }
+		.tt-map-fs-btn svg { width: 20px; height: 20px; display: block; fill: currentColor; pointer-events: none; }
+		.tt-map-fs-btn .tt-map-fs-ico-exit { display: none; }
+		.tt-map-frame.is-fs .tt-map-fs-btn .tt-map-fs-ico-enter { display: none; }
+		.tt-map-frame.is-fs .tt-map-fs-btn .tt-map-fs-ico-exit { display: block; }
+		.tt-map-frame.is-fs .tt-map-fs-btn {
+			top: calc(10px + env(safe-area-inset-top, 0px));
+			right: calc(10px + env(safe-area-inset-right, 0px));
+		}
 		body.tt-map-fs-lock { overflow: hidden; touch-action: none; }
 		@media (min-width: 821px) {
 			.tt-map-section { padding: 12px 24px 36px; }
@@ -172,13 +198,16 @@ class Taiwan_Temple_Map_Widget extends Widget_Base {
 				</div>
 				<div class="tt-map-tools">
 					<button type="button" id="tt-map-near">現在地付近</button>
-					<button type="button" id="tt-map-fs">地図を全画面</button>
 				</div>
 				<p class="tt-map-hint" id="tt-map-hint">標準：広域でも登記ピンを間引き表示（約1.2万件中）。拡大するとこの付近の詳細が出ます。名前検索でも全件から探せます。</p>
 			</div>
 			<div class="tt-map-frame" id="tt-map-frame">
 				<div id="taiwan-map-title">台湾寺マップ</div>
 				<div id="map-canvas"></div>
+				<button type="button" class="tt-map-fs-btn" id="tt-map-fs" aria-label="地図を全画面" aria-pressed="false" title="地図を全画面">
+					<svg class="tt-map-fs-ico-enter" viewBox="0 0 18 18" aria-hidden="true" focusable="false"><path d="M0 0v6h2V2h4V0H0zm16 0h-4v2h4v4h2V0h-2zm0 16h-4v2h6v-6h-2v4zM2 12H0v6h6v-2H2v-4z"/></svg>
+					<svg class="tt-map-fs-ico-exit" viewBox="0 0 18 18" aria-hidden="true" focusable="false"><path d="M4 4H0v2h6V0H4v4zm10 0V0h-2v6h6V4h-4zm-2 14h2v-4h4v-2h-6v6zM0 14h4v4h2v-6H0v2z"/></svg>
+				</button>
 			</div>
 		</section>
 		<script>
@@ -242,7 +271,7 @@ class Taiwan_Temple_Map_Widget extends Widget_Base {
 			}
 			document.addEventListener('click', function(e){
 				var t = e.target;
-				if (!started && t && (t.id === 'tt-map-near' || t.id === 'tt-map-fs' || t.id === 'tt-map-go')) boot();
+				if (!started && t && (t.id === 'tt-map-near' || t.id === 'tt-map-fs' || t.id === 'tt-map-go' || (t.closest && t.closest('#tt-map-fs')))) boot();
 			});
 		})();
 		</script>
@@ -632,12 +661,20 @@ class Taiwan_Temple_Map_Widget extends Widget_Base {
 				mapFrame.classList.add('is-fs');
 				document.body.classList.add('tt-map-fs-lock');
 				map.setOptions({ gestureHandling: 'greedy' });
-				if (btn) btn.textContent = '全画面を閉じる';
+				if (btn) {
+					btn.setAttribute('aria-label', '全画面を閉じる');
+					btn.setAttribute('title', '全画面を閉じる');
+					btn.setAttribute('aria-pressed', 'true');
+				}
 			} else {
 				mapFrame.classList.remove('is-fs');
 				document.body.classList.remove('tt-map-fs-lock');
 				map.setOptions({ gestureHandling: isTouch ? 'cooperative' : 'greedy' });
-				if (btn) btn.textContent = '地図を全画面';
+				if (btn) {
+					btn.setAttribute('aria-label', '地図を全画面');
+					btn.setAttribute('title', '地図を全画面');
+					btn.setAttribute('aria-pressed', 'false');
+				}
 			}
 			setTimeout(function(){ google.maps.event.trigger(map, 'resize'); }, 50);
 		}
